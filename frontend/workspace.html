@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Workspace - Zero Trust Auth</title>
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <!-- Header -->
+    <header class="header">
+      <div class="logo">🔐 <span>ZeroTrust</span> Auth</div>
+      <nav>
+        <span id="userEmail"></span>
+        <a href="dashboard.html">Dashboard</a>
+        <a href="#" id="logoutBtn">Logout</a>
+      </nav>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Main Content Area -->
+      <div class="workspace-main">
+        <h2 style="margin-bottom: 20px">📝 Secure Workspace</h2>
+        <p style="color: var(--gray); margin-bottom: 20px">
+          Type below to work. Your keystrokes are being monitored for continuous
+          authentication.
+        </p>
+
+        <div class="form-group">
+          <label for="workArea">Work Area</label>
+          <textarea
+            id="workArea"
+            placeholder="Start typing here... Your unique typing pattern is being verified in real-time."
+            rows="15"
+          ></textarea>
+        </div>
+
+        <div style="display: flex; gap: 10px">
+          <button class="btn btn-secondary" id="clearBtn">Clear</button>
+          <span style="color: var(--gray); padding: 12px">
+            <span id="wordCount">0</span> words |
+            <span id="charCount">0</span> characters |
+            <span id="keystrokesSent">0</span> keystrokes analyzed
+          </span>
+        </div>
+      </div>
+
+      <!-- Sidebar -->
+      <div class="workspace-sidebar">
+        <!-- Trust Score Panel -->
+        <div class="trust-panel">
+          <h3>Trust Score</h3>
+          <div class="trust-score-display">
+            <div class="trust-score-value high" id="trustScore">100</div>
+            <div class="trust-score-label">TRUST LEVEL</div>
+          </div>
+
+          <div class="trust-details">
+            <div class="trust-detail-row">
+              <span class="label">Typing Match</span>
+              <span class="value" id="typingSimilarity">--</span>
+            </div>
+            <div class="trust-detail-row">
+              <span class="label">Device Trust</span>
+              <span class="value" id="deviceTrust">90%</span>
+            </div>
+            <div class="trust-detail-row">
+              <span class="label">Session Stability</span>
+              <span class="value" id="sessionStability">90%</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Session Panel -->
+        <div class="session-panel">
+          <h3>Session Status</h3>
+          <div class="session-status">
+            <div class="status-dot active" id="statusDot"></div>
+            <span id="sessionStatus">Active - Trusted</span>
+          </div>
+          <p style="font-size: 12px; color: var(--gray)">
+            WebSocket: <span id="wsStatus">Connecting...</span>
+          </p>
+          <p style="font-size: 12px; color: var(--gray); margin-top: 5px">
+            Last check: <span id="lastCheck">--</span>
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Warning Modal -->
+    <div class="modal-overlay" id="warningModal">
+      <div class="modal">
+        <div class="modal-icon warning">⚠️</div>
+        <h2>Identity Verification Required</h2>
+        <p>
+          Your typing pattern doesn't match your profile. Please re-authenticate
+          to continue.
+        </p>
+        <form id="reAuthForm">
+          <div class="form-group">
+            <input
+              type="password"
+              id="reAuthPassword"
+              placeholder="Enter your password"
+              required
+            />
+          </div>
+          <button type="submit" class="btn btn-primary">Verify Identity</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Terminated Modal -->
+    <div class="modal-overlay" id="terminatedModal">
+      <div class="modal">
+        <div class="modal-icon danger">🚫</div>
+        <h2>Session Terminated</h2>
+        <p>
+          Your session has been terminated due to suspicious activity. Please
+          login again.
+        </p>
+        <a href="login.html" class="btn btn-primary">Back to Login</a>
+      </div>
+    </div>
+
+    <script src="js/keystroke.js"></script>
+    <script src="js/websocket.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/dashboard.js"></script>
+    <script>
+      // Check auth
+      if (!Auth.isLoggedIn()) {
+        window.location.href = "login.html";
+      }
+
+      // Elements
+      const workArea = document.getElementById("workArea");
+      const userEmailEl = document.getElementById("userEmail");
+      const wsStatusEl = document.getElementById("wsStatus");
+      const lastCheckEl = document.getElementById("lastCheck");
+      const wordCountEl = document.getElementById("wordCount");
+      const charCountEl = document.getElementById("charCount");
+      const keystrokesSentEl = document.getElementById("keystrokesSent");
+      const warningModal = document.getElementById("warningModal");
+      const terminatedModal = document.getElementById("terminatedModal");
+      const reAuthForm = document.getElementById("reAuthForm");
+
+      let keystrokesSent = 0;
+
+      // Initialize
+      userEmailEl.textContent = Auth.getUserEmail();
+      dashboard.init();
+
+      // Connect WebSocket
+      const sessionId = Auth.getSessionId();
+
+      wsManager.onConnectionChange = (connected) => {
+        wsStatusEl.textContent = connected ? "Connected ✓" : "Disconnected";
+        wsStatusEl.style.color = connected ? "var(--success)" : "var(--danger)";
+      };
+
+      wsManager.onTrustUpdate = (data) => {
+        dashboard.updateTrustScore(data);
+        lastCheckEl.textContent = new Date().toLocaleTimeString();
+        keystrokesSentEl.textContent = keystrokesSent;
+      };
+
+      wsManager.onWarning = () => {
+        warningModal.classList.add("active");
+      };
+
+      wsManager.onProfileCreated = () => {
+        lastCheckEl.textContent = new Date().toLocaleTimeString();
+      };
+
+      wsManager.onTerminated = () => {
+        warningModal.classList.remove("active");
+        terminatedModal.classList.add("active");
+        keystrokeCapture.stopCapture();
+        wsManager.disconnect({ reconnect: false });
+        setTimeout(() => {
+          Auth.logout("login.html");
+        }, 1200);
+      };
+
+      wsManager.onInvalidSession = () => {
+        keystrokeCapture.stopCapture();
+        wsManager.disconnect({ reconnect: false });
+        Auth.logout("login.html");
+      };
+
+      wsManager.connect(sessionId);
+      wsManager.startHeartbeat();
+
+      // Start keystroke capture
+      keystrokeCapture.batchSize = 20;
+      keystrokeCapture.startCapture(workArea, (batch) => {
+        keystrokesSent += batch.length;
+        keystrokesSentEl.textContent = keystrokesSent;
+        wsManager.sendKeystrokes(batch);
+      });
+
+      workArea.focus();
+
+      // Update word/char count
+      workArea.addEventListener("input", () => {
+        const text = workArea.value;
+        charCountEl.textContent = text.length;
+        wordCountEl.textContent = text.trim()
+          ? text.trim().split(/\s+/).length
+          : 0;
+      });
+
+      // Clear button
+      document.getElementById("clearBtn").addEventListener("click", () => {
+        workArea.value = "";
+        charCountEl.textContent = 0;
+        wordCountEl.textContent = 0;
+      });
+
+      // Logout
+      document
+        .getElementById("logoutBtn")
+        .addEventListener("click", async (e) => {
+          e.preventDefault();
+          wsManager.disconnect({ reconnect: false });
+          keystrokeCapture.stopCapture();
+          await Auth.logout("login.html");
+        });
+
+      // Re-auth form
+      reAuthForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const password = document.getElementById("reAuthPassword").value;
+
+        try {
+          await Auth.reAuthenticate(
+            Auth.getUserEmail(),
+            password,
+            Auth.getSessionId(),
+          );
+          warningModal.classList.remove("active");
+          document.getElementById("reAuthPassword").value = "";
+        } catch (error) {
+          alert("Invalid password. Please try again.");
+        }
+      });
+    </script>
+  </body>
+</html>

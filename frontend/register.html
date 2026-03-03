@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Register - Zero Trust Auth</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <div class="auth-container">
+        <div class="auth-box" style="max-width: 550px;">
+            <h1>📝 Create Account</h1>
+            <p class="subtitle">Register and create your unique typing profile</p>
+
+            <div id="alertBox" class="alert" style="display: none;"></div>
+
+            <!-- Step 1: Account Details -->
+            <div id="step1">
+                <form id="registerForm">
+                    <div class="form-group">
+                        <label for="email">Email Address</label>
+                        <input type="email" id="email" required placeholder="you@example.com">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="password">Password</label>
+                        <input type="password" id="password" required placeholder="••••••••" minlength="6">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="confirmPassword">Confirm Password</label>
+                        <input type="password" id="confirmPassword" required placeholder="••••••••">
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">Continue to Typing Enrollment →</button>
+                </form>
+
+                <p class="auth-link">
+                    Already have an account? <a href="login.html">Login here</a>
+                </p>
+            </div>
+
+            <!-- Step 2: Typing Enrollment -->
+            <div id="step2" style="display: none;">
+                <div class="typing-practice">
+                    <p style="margin-bottom: 15px; font-weight: 500;">
+                        Type the following sentence <strong id="remainingSamples">5</strong> times:
+                    </p>
+
+                    <div class="prompt" id="targetSentence">
+                        The quick brown fox jumps over the lazy dog.
+                    </div>
+
+                    <div class="form-group">
+                        <textarea
+                            id="typingInput"
+                            class="input-area"
+                            placeholder="Start typing the sentence above..."
+                            rows="3"
+                        ></textarea>
+                    </div>
+
+                    <div class="progress">
+                        <span>Sample <span id="currentSample">1</span> of 5</span>
+                        <span id="keystrokeCount">0</span> keystrokes captured
+                    </div>
+
+                    <div class="progress-bar">
+                        <div class="progress-bar-fill" id="progressFill" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <button id="completeEnrollment" class="btn btn-primary" style="display: none;">
+                    Complete Registration ✓
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/keystroke.js"></script>
+    <script src="js/auth.js"></script>
+    <script>
+        const TARGET_SENTENCE = "The quick brown fox jumps over the lazy dog.";
+        const REQUIRED_SAMPLES = 5;
+
+        let currentSample = 1;
+        let enrollmentData = [];
+        let registeredEmail = '';
+        let registeredPassword = '';
+
+        // Elements
+        const step1 = document.getElementById('step1');
+        const step2 = document.getElementById('step2');
+        const registerForm = document.getElementById('registerForm');
+        const typingInput = document.getElementById('typingInput');
+        const alertBox = document.getElementById('alertBox');
+        const currentSampleEl = document.getElementById('currentSample');
+        const remainingSamplesEl = document.getElementById('remainingSamples');
+        const keystrokeCountEl = document.getElementById('keystrokeCount');
+        const progressFill = document.getElementById('progressFill');
+        const completeBtn = document.getElementById('completeEnrollment');
+
+        // Show alert
+        function showAlert(message, type = 'error') {
+            alertBox.className = `alert alert-${type}`;
+            alertBox.textContent = message;
+            alertBox.style.display = 'block';
+
+            setTimeout(() => {
+                alertBox.style.display = 'none';
+            }, 5000);
+        }
+
+        // Step 1: Register account
+        registerForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const confirmPassword = document.getElementById('confirmPassword').value;
+
+            if (password !== confirmPassword) {
+                showAlert('Passwords do not match');
+                return;
+            }
+
+            try {
+                await Auth.register(email, password, confirmPassword);
+
+                registeredEmail = email;
+                registeredPassword = password;
+
+                // Move to step 2
+                step1.style.display = 'none';
+                step2.style.display = 'block';
+
+                // Start keystroke capture
+                keystrokeCapture.startCapture(typingInput, null);
+                typingInput.focus();
+
+                showAlert('Account created! Now create your typing profile.', 'success');
+
+            } catch (error) {
+                showAlert(error.message);
+            }
+        });
+
+        // Handle typing input
+        typingInput.addEventListener('input', () => {
+            const typed = typingInput.value;
+            const bufferLength = keystrokeCapture.getBufferLength();
+
+            keystrokeCountEl.textContent = bufferLength;
+
+            // Check if sentence is complete
+            if (typed.trim().toLowerCase() === TARGET_SENTENCE.trim().toLowerCase()) {
+                // Save sample
+                const sampleData = keystrokeCapture.getBuffer();
+                enrollmentData.push(sampleData);
+
+                // Update progress
+                currentSampleEl.textContent = currentSample + 1;
+                remainingSamplesEl.textContent = REQUIRED_SAMPLES - currentSample;
+                progressFill.style.width = `${(currentSample / REQUIRED_SAMPLES) * 100}%`;
+
+                // Clear for next sample
+                typingInput.value = '';
+                keystrokeCapture.clearBuffer();
+
+                currentSample++;
+
+                if (currentSample > REQUIRED_SAMPLES) {
+                    // All samples collected
+                    keystrokeCapture.stopCapture();
+                    typingInput.disabled = true;
+                    completeBtn.style.display = 'block';
+                    showAlert('All samples collected! Click to complete registration.', 'success');
+                } else {
+                    showAlert(`Sample ${currentSample - 1} saved. ${REQUIRED_SAMPLES - currentSample + 1} more to go.`, 'success');
+                }
+            }
+        });
+
+        // Complete enrollment
+        completeBtn.addEventListener('click', async () => {
+            try {
+                // Login to get session
+                const loginResult = await Auth.login(registeredEmail, registeredPassword);
+
+                // Send enrollment data
+                await Auth.enrollProfile(loginResult.session_id, enrollmentData);
+
+                showAlert('Registration complete! Redirecting...', 'success');
+
+                setTimeout(() => {
+                    window.location.href = 'workspace.html';
+                }, 1500);
+
+            } catch (error) {
+                showAlert(error.message);
+            }
+        });
+    </script>
+</body>
+</html>

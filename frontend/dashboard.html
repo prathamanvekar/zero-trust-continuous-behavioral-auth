@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard - Zero Trust Auth</title>
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <!-- Header -->
+    <header class="header">
+      <div class="logo">🔐 <span>ZeroTrust</span> Auth</div>
+      <nav>
+        <a href="workspace.html">Workspace</a>
+        <a href="#" id="logoutBtn">Logout</a>
+      </nav>
+    </header>
+
+    <!-- Dashboard -->
+    <div class="dashboard">
+      <div class="dashboard-header">
+        <h1>📊 Security Dashboard</h1>
+        <span style="color: var(--light)"
+          >Session: <span id="sessionId"></span
+        ></span>
+      </div>
+
+      <!-- Stats Grid -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" id="currentTrust">--</div>
+          <div class="stat-label">Current Trust Score</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="avgSimilarity">--</div>
+          <div class="stat-label">Avg Typing Similarity</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="totalChecks">0</div>
+          <div class="stat-label">Total Checks</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="warningCount">0</div>
+          <div class="stat-label">Warnings Triggered</div>
+        </div>
+      </div>
+
+      <!-- Logs Table -->
+      <div class="logs-table">
+        <table id="logsTable">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Typing Similarity</th>
+              <th>Trust Score</th>
+              <th>Decision</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td colspan="4" style="text-align: center; color: var(--gray)">
+                No authentication events yet. Start typing in the workspace.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <script src="js/websocket.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/dashboard.js"></script>
+    <script>
+      // Check auth
+      if (!Auth.isLoggedIn()) {
+        window.location.href = "login.html";
+      }
+
+      // Elements
+      const sessionIdEl = document.getElementById("sessionId");
+      const currentTrustEl = document.getElementById("currentTrust");
+      const avgSimilarityEl = document.getElementById("avgSimilarity");
+      const totalChecksEl = document.getElementById("totalChecks");
+      const warningCountEl = document.getElementById("warningCount");
+
+      let totalChecks = 0;
+      let warningCount = 0;
+      let similaritySum = 0;
+
+      function normalizeDecision(decision) {
+        if (decision === "terminated") return "terminate";
+        return decision;
+      }
+
+      function formatLogTime(value) {
+        if (!value) return "--";
+
+        let parsedValue = String(value).trim();
+
+        // SQLite CURRENT_TIMESTAMP is stored in UTC as "YYYY-MM-DD HH:MM:SS"
+        // Parse it explicitly as UTC, then display in local browser time.
+        if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(parsedValue)) {
+          parsedValue = `${parsedValue.replace(" ", "T")}Z`;
+        }
+
+        const date = new Date(parsedValue);
+        if (Number.isNaN(date.getTime())) return "--";
+        return date.toLocaleTimeString();
+      }
+
+      async function loadDashboardData() {
+        try {
+          let sourceSessionId = sessionId;
+          let response = await Auth.getTrustLogs(sourceSessionId);
+          let logs = response.logs || [];
+
+          if (logs.length === 0) {
+            const latest = await Auth.getLatestUserTrustLogs(
+              Auth.getUserEmail(),
+            );
+            if ((latest.logs || []).length > 0) {
+              sourceSessionId = latest.session_id || sourceSessionId;
+              logs = latest.logs;
+              sessionIdEl.textContent = sourceSessionId.slice(0, 12) + "...";
+            }
+          }
+
+          if (logs.length === 0) {
+            return;
+          }
+
+          totalChecks = logs.length;
+          warningCount = logs.filter(
+            (entry) => normalizeDecision(entry.decision) === "warning",
+          ).length;
+          similaritySum = logs.reduce(
+            (acc, entry) => acc + Number(entry.typing_similarity || 0),
+            0,
+          );
+
+          const latest = logs[logs.length - 1];
+          currentTrustEl.textContent =
+            Math.round(Number(latest.trust_score || 0) * 100) + "%";
+          avgSimilarityEl.textContent =
+            Math.round((similaritySum / totalChecks) * 100) + "%";
+          totalChecksEl.textContent = totalChecks;
+          warningCountEl.textContent = warningCount;
+
+          dashboard.logs = logs
+            .slice()
+            .reverse()
+            .slice(0, 20)
+            .map((entry) => ({
+              timestamp: formatLogTime(entry.created_at),
+              similarity: (Number(entry.typing_similarity || 0) * 100).toFixed(
+                1,
+              ),
+              trustScore: (Number(entry.trust_score || 0) * 100).toFixed(0),
+              decision: normalizeDecision(entry.decision),
+            }));
+          dashboard.renderLogs();
+        } catch (error) {
+          console.error("[Dashboard] Failed to load logs:", error);
+        }
+      }
+
+      // Initialize
+      sessionIdEl.textContent = Auth.getSessionId().slice(0, 12) + "...";
+      dashboard.init();
+
+      // Connect to same session
+      const sessionId = Auth.getSessionId();
+
+      loadDashboardData();
+
+      // Logout
+      document
+        .getElementById("logoutBtn")
+        .addEventListener("click", async (e) => {
+          e.preventDefault();
+          await Auth.logout("login.html");
+        });
+    </script>
+  </body>
+</html>

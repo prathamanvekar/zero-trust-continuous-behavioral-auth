@@ -1,0 +1,10 @@
+{
+  "eer": 0.11149999999999999,
+  "eer_threshold": 0.7417417417417418,
+  "genuine_mean": 0.844352359807957,
+  "genuine_std": 0.16501626337364864,
+  "impostor_mean": 0.20876172115545488,
+  "impostor_std": 0.2838805706304471,
+  "num_genuine_pairs": 5000,
+  "num_impostor_pairs": 5000
+}
